@@ -2820,14 +2820,17 @@ function drawMini() {
   const me = S.cur.meta;
   const dpr = Math.min(2, devicePixelRatio || 1);
   // 左側螢幕(mini=big):放大到螢幕短邊六成、恆定半透明,疊在風景上當導航
-  const W = S.miniBig ? Math.min(560, Math.round(Math.min(innerWidth, innerHeight) * .62)) : 240, H = W;
-  if (cv.style.width !== W + 'px') {
-    cv.style.width = cv.style.height = W + 'px';
+  const CW = S.miniBig ? Math.min(560, Math.round(Math.min(innerWidth, innerHeight) * .62)) : 240;
+  if (cv.style.width !== CW + 'px') {
+    cv.style.width = cv.style.height = CW + 'px';
     if (S.miniBig) cv.style.opacity = '.66';
   }
-  if (cv.width !== W * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
+  if (cv.width !== CW * dpr) { cv.width = cv.height = CW * dpr; }
+  // 左螢幕大地圖整張放大 K 倍(字、線、箭頭一起變大):跑步機離螢幕
+  // 一公尺,原本 z16 的路名看不清楚(使用者反饋)。W 是放大前的邏輯尺寸
+  const K = S.miniBig ? S.miniK : 1, W = CW / K, H = W;
   const g = cv.getContext('2d');
-  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.setTransform(dpr * K, 0, 0, dpr * K, 0, 0);
   g.clearRect(0, 0, W, H);
 
   const cx = mlng2x(me.lng, MM.z), cy = mlat2y(me.lat, MM.z);
@@ -3624,6 +3627,7 @@ addEventListener('keydown', () => { if (S.mic) startMic(); if (S.voice) startVoi
   S.aflip = localStorage.getItem('pano-aflip6') != null ? +localStorage.getItem('pano-aflip6') : 0;   // 整體前後(預設0=正前,實測);\\ 鍵切換記住
   if (q.get('mini') === '0') S.mini = false;
   S.miniBig = q.get('mini') === 'big';        // 左螢幕:大張半透明小地圖
+  S.miniK = Math.min(3, Math.max(1, +q.get('mz') || 1.6));   // 大地圖放大倍率
   S.photoSide = q.get('photos') === '1';      // 右螢幕:導覽照片放大置中
   if (S.photoSide) {
     const st = document.createElement('style');
