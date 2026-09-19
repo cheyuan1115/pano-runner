@@ -466,6 +466,7 @@ const QUICK = [
   ['🌸大阪造幣局', 34.69571, 135.52176, 17, 'rail=mint&season=sakura'],
   ['🌸高遠城址', 35.8340, 138.0626, 16, 'rail=takato&season=sakura'],
   ['🌸千鳥ヶ淵', 35.68993, 139.74772, 16, 'rail=chidori&season=sakura'],
+  ['🏙代官山5K', 35.6486, 139.7030, 16, 'll=35.6486,139.703&head=303&targets=35.6494,139.7015%7C35.6487,139.6996%7C35.6486,139.6988%7C35.6496,139.695%7C35.6455,139.697%7C35.644,139.6988%7C35.6428,139.7035%7C35.6425,139.7137%7C35.6467,139.7101%7C35.6486,139.703'],
   ['香榭麗舍', 48.8698, 2.3078, 16],
   ['塞納河畔', 48.8566, 2.3450, 16],
   ['河口湖大石公園', 35.5233, 138.7459, 16],
@@ -485,7 +486,7 @@ el('quick').onclick = e => {
   const i = e.target.dataset.i;
   if (i === undefined) return;
   const [, lat, lng, z, opt] = QUICK[i];
-  if (typeof opt === 'string' && (opt.includes('pano=') || opt.includes('rail='))) {
+  if (typeof opt === 'string' && (opt.includes('pano=') || opt.includes('rail=') || opt.includes('targets='))) {
     // 驗證過的路線：直接起跑，速度沿用畫面上的設定
     location.href = '/run.html?' + opt + '&kmh=' + (el('kmh').value || 12)
       + '&panels=1&proj=pan&zoom=4&run=1'
@@ -776,6 +777,7 @@ function langQ() {
     '🏛佩特拉': '🏛 Petra', '🛶威尼斯': '🛶 Venice',
     '🌸上野公園': '🌸 Ueno sakura', '🌸大阪造幣局': '🌸 Osaka Mint sakura',
     '🌸高遠城址': '🌸 Takato sakura', '🌸千鳥ヶ淵': '🌸 Chidorigafuchi',
+    '🏙代官山5K': '🏙 Daikanyama 5K',
     '香榭麗舍': 'Champs-Élysées', '塞納河畔': 'Seine riverside',
     '河口湖大石公園': 'Lake Kawaguchi', '台北大安森林': 'Taipei Daan Park',
     '紐約中央公園': 'NY Central Park', '京都鴨川': 'Kyoto Kamo River',
