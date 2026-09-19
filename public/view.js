@@ -1238,6 +1238,7 @@ setInterval(updateLoc3, 3000);
 
 // 從屬端：照主控說的載入全景、套用狀態、畫出來
 const followCache = new Map();
+let netStats = null;     // 跨電腦側機體檢(net=1 才有)
 async function followPano(id, head) {
   if (!id) return null;
   let P = followCache.get(id);
@@ -1247,7 +1248,9 @@ async function followPano(id, head) {
     // 載入承諾要掛在物件上:預抓塞進快取後,主訊息命中快取拿到的
     // 可能是「還在載」的半成品(meta 都沒有),直接端上台就是黑幀,
     // 載完跳回正常 —— 像素偵測抓到的 A-B-A 閃爍就是它(d2=0)。
+    const lt0 = performance.now();
     P.ready = load(P, id, head);
+    P.ready.then(() => netStats && netStats.loads.push(performance.now() - lt0)).catch(() => {});
     await P.ready;
     // 只留最近幾顆，免得貼圖把記憶體吃光
     while (followCache.size > (LITE ? 3 : 8)) {
@@ -1314,6 +1317,12 @@ if (S.role === 'follow' && S.net) {
   // 照它的軸內插就是原汁原味的等速。off = 兩地時鐘差(取見過的最小
   // 單程延遲,每則訊息容許 +2ms 回漂,防止時鐘慢漂移卡死)。
   const NB = { buf: [], delay: 150, off: null };
+  // 側機體檢:每 10 秒回報一次,找「一格一格」的真兇 ——
+  // 畫太慢(fps/draw)、訊息斷流(starve/late)、還是全景沒載好(freeze/load)
+  const NS = { t0: performance.now(), fr: 0, gapMax: 0, gap50: 0, drawSum: 0, drawMax: 0,
+    starve: 0, freeze: 0, freezeTurn: 0, msgs: 0, arrGapMax: 0, lateMax: 0, turns: 0,
+    loads: [], lastFr: 0, lastArr: 0, lastTurn: 0 };
+  netStats = NS;
   // 方向一定要傳行進方向 —— 細節磚的視窗繞著它抓,傳 0(正北)的話
   // 路朝別的方向跑時,側片看的區域落在細節窗外,只能用粗糙底圖畫
   //(實際反饋:側機解析度差一點,就是這個)
@@ -1329,6 +1338,12 @@ if (S.role === 'follow' && S.net) {
         const off = performance.now() - m.ts;
         NB.off = NB.off == null ? off : Math.min(NB.off + 2, off);
       }
+      const nowA = performance.now();
+      NS.msgs++;
+      if (NS.lastArr) NS.arrGapMax = Math.max(NS.arrGapMax, nowA - NS.lastArr);
+      NS.lastArr = nowA;
+      if (m.ts != null && NB.off != null) NS.lateMax = Math.max(NS.lateMax, nowA - m.ts - NB.off);
+      if (m.turn && m.cur !== NS.lastTurn) { NS.turns++; NS.lastTurn = m.cur; }
       NB.buf.push({ at, m });
       if (NB.buf.length > 240) NB.buf.shift();
       kick(m.pre, m.travelDir); kick(m.cur, m.travelDir); kick(m.nxt, m.travelDir);
@@ -1336,6 +1351,20 @@ if (S.role === 'follow' && S.net) {
   };
   (function play() {
     requestAnimationFrame(play);
+    const now0 = performance.now();
+    if (now0 - NS.t0 > 10000) {
+      const sec = (now0 - NS.t0) / 1000, L = NS.loads;
+      beacon('net-stats', { fps: +(NS.fr / sec).toFixed(1), gap50: NS.gap50, gapMax: Math.round(NS.gapMax),
+        drawAvg: +(NS.drawSum / Math.max(1, NS.fr)).toFixed(1), drawMax: Math.round(NS.drawMax),
+        starve: NS.starve, freeze: NS.freeze, freezeTurn: NS.freezeTurn, turns: NS.turns,
+        msgHz: +(NS.msgs / sec).toFixed(1), arrGapMax: Math.round(NS.arrGapMax), lateMax: Math.round(NS.lateMax),
+        loadN: L.length, loadAvg: L.length ? Math.round(L.reduce((x, y) => x + y, 0) / L.length) : 0,
+        loadMax: L.length ? Math.round(Math.max(...L)) : 0,
+        lite: LITE, dpr: +(cv.width / (cv.clientWidth || 1)).toFixed(2), cw: cv.width, ch: cv.height,
+        cache: followCache.size, run: !!S.running });
+      Object.assign(NS, { t0: now0, fr: 0, gapMax: 0, gap50: 0, drawSum: 0, drawMax: 0, starve: 0,
+        freeze: 0, freezeTurn: 0, msgs: 0, arrGapMax: 0, lateMax: 0, turns: 0, loads: [] });
+    }
     const T = performance.now() - (NB.off || 0) - NB.delay;   // 換算到主機時鐘軸
     const B = NB.buf;
     if (!B.length) return;
@@ -1343,7 +1372,11 @@ if (S.role === 'follow' && S.net) {
     while (i > 0 && B[i].at > T) i--;
     const a2 = B[i].m, b2 = B[i + 1] ? B[i + 1].m : null;
     const Pc = a2.cur && followCache.get(a2.cur);
-    if (!Pc || !Pc.loaded) return;             // 還沒載好:整格凍住,不畫錯的
+    if (!Pc || !Pc.loaded) {                   // 還沒載好:整格凍住,不畫錯的
+      NS.freeze++; if (a2.turn) NS.freezeTurn++;
+      return;
+    }
+    if (a2.running && !B[i + 1] && T > B[i].at + 20) NS.starve++;   // 緩衝見底:訊息沒跟上,只能定格
     S.cur = Pc;
     const Pn = a2.nxt && followCache.get(a2.nxt);
     S.nxt = (Pn && Pn.loaded) ? Pn : null;
@@ -1369,7 +1402,12 @@ if (S.role === 'follow' && S.net) {
         if (S.track.length > 3000) S.track.shift();
       }
     }
+    const d0 = performance.now();
     draw();
+    const d1 = performance.now(), dc = d1 - d0;
+    NS.fr++; NS.drawSum += dc; NS.drawMax = Math.max(NS.drawMax, dc);
+    if (NS.lastFr) { const g = d0 - NS.lastFr; NS.gapMax = Math.max(NS.gapMax, g); if (g > 50) NS.gap50++; }
+    NS.lastFr = d0;
   })();
 }
 
