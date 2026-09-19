@@ -763,6 +763,8 @@ out geom qt 500;`;
       else if (u.pathname !== '/mid') sp.set('mini', '0');
       if (u.pathname === '/right') sp.set('photos', '1');
       else sp.delete('photos');
+      // 側機自己的參數(例:rs=0.6 繪製解析度)照帶過去
+      if (u.searchParams.has('rs')) sp.set('rs', u.searchParams.get('rs'));
       res.writeHead(302, { location: '/run.html?' + sp });
       return res.end();
     }

@@ -261,6 +261,11 @@ const S = {
   // net=1:同步改走伺服器(SSE)。三台「電腦」各顯示一片時用 ——
   // BroadcastChannel 只通同一台電腦的同一個瀏覽器。
   net: Q0.get('net') === '1',
+  // 繪製解析度倍率。跨電腦側機(Chromebook 之類)的顯示晶片常畫不動 1440p:
+  // 實測 2560×1440 只有 20–28 fps(每 10 秒 70 幾格超過 50 ms)= 一格一格。
+  // rs= 可手動指定;沒指定時側機自己量 fps 往下調(見 play 迴圈)。
+  rscale: Math.min(1, Math.max(0.3, +Q0.get('rs') || 1)),
+  rsFixed: Q0.has('rs'),
   panelIdx: Q0.has('panel') ? +Q0.get('panel') : null,
   fit: true,
   bottomDeg: 26,                        // 畫面下緣離水平線幾度
@@ -611,7 +616,7 @@ const hybX = a => a <= HYB_TC ? Math.tan(a) : HYB_TAN + (a - HYB_TC) * HYB_SEC2;
 function drawInner() {
   if (xr.session) return;               // VR 進行中由 xrFrame 畫
   const dpr = LITE ? Math.min(1, 1280 / (cv.clientWidth || 1280))
-                   : Math.min(2, devicePixelRatio || 1);
+                   : Math.min(2, devicePixelRatio || 1) * S.rscale;
   const w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
   if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
   gl.clearColor(0.05, 0.055, 0.065, 1);
@@ -1322,6 +1327,9 @@ if (S.role === 'follow' && S.net) {
   const NS = { t0: performance.now(), fr: 0, gapMax: 0, gap50: 0, drawSum: 0, drawMax: 0,
     starve: 0, freeze: 0, freezeTurn: 0, msgs: 0, arrGapMax: 0, lateMax: 0, turns: 0,
     loads: [], lastFr: 0, lastArr: 0, lastTurn: 0 };
+  // 自動降解析度:每 2 秒看一次,跑步中、沒凍住、fps < 50 就降 15%(最低 0.45)。
+  // 只降不升 —— 升回去又掉格會來回抖,畫質變化比掉格更顯眼。
+  const AR = { t0: performance.now(), fr: 0, frz: 0 };
   netStats = NS;
   // 方向一定要傳行進方向 —— 細節磚的視窗繞著它抓,傳 0(正北)的話
   // 路朝別的方向跑時,側片看的區域落在細節窗外,只能用粗糙底圖畫
@@ -1352,6 +1360,14 @@ if (S.role === 'follow' && S.net) {
   (function play() {
     requestAnimationFrame(play);
     const now0 = performance.now();
+    if (now0 - AR.t0 > 2000) {
+      const fps = AR.fr / ((now0 - AR.t0) / 1000);
+      if (!S.rsFixed && S.running && !AR.frz && fps < 50 && S.rscale > 0.45) {
+        S.rscale = Math.max(0.45, S.rscale * 0.85);
+        beacon('rscale', { fps: +fps.toFixed(1), rscale: +S.rscale.toFixed(2) });
+      }
+      AR.t0 = now0; AR.fr = 0; AR.frz = 0;
+    }
     if (now0 - NS.t0 > 10000) {
       const sec = (now0 - NS.t0) / 1000, L = NS.loads;
       beacon('net-stats', { fps: +(NS.fr / sec).toFixed(1), gap50: NS.gap50, gapMax: Math.round(NS.gapMax),
@@ -1361,7 +1377,7 @@ if (S.role === 'follow' && S.net) {
         loadN: L.length, loadAvg: L.length ? Math.round(L.reduce((x, y) => x + y, 0) / L.length) : 0,
         loadMax: L.length ? Math.round(Math.max(...L)) : 0,
         lite: LITE, dpr: +(cv.width / (cv.clientWidth || 1)).toFixed(2), cw: cv.width, ch: cv.height,
-        cache: followCache.size, run: !!S.running });
+        cache: followCache.size, run: !!S.running, rscale: +S.rscale.toFixed(2) });
       Object.assign(NS, { t0: now0, fr: 0, gapMax: 0, gap50: 0, drawSum: 0, drawMax: 0, starve: 0,
         freeze: 0, freezeTurn: 0, msgs: 0, arrGapMax: 0, lateMax: 0, turns: 0, loads: [] });
     }
@@ -1373,7 +1389,7 @@ if (S.role === 'follow' && S.net) {
     const a2 = B[i].m, b2 = B[i + 1] ? B[i + 1].m : null;
     const Pc = a2.cur && followCache.get(a2.cur);
     if (!Pc || !Pc.loaded) {                   // 還沒載好:整格凍住,不畫錯的
-      NS.freeze++; if (a2.turn) NS.freezeTurn++;
+      NS.freeze++; AR.frz++; if (a2.turn) NS.freezeTurn++;
       return;
     }
     if (a2.running && !B[i + 1] && T > B[i].at + 20) NS.starve++;   // 緩衝見底:訊息沒跟上,只能定格
@@ -1405,7 +1421,7 @@ if (S.role === 'follow' && S.net) {
     const d0 = performance.now();
     draw();
     const d1 = performance.now(), dc = d1 - d0;
-    NS.fr++; NS.drawSum += dc; NS.drawMax = Math.max(NS.drawMax, dc);
+    NS.fr++; AR.fr++; NS.drawSum += dc; NS.drawMax = Math.max(NS.drawMax, dc);
     if (NS.lastFr) { const g = d0 - NS.lastFr; NS.gapMax = Math.max(NS.gapMax, g); if (g > 50) NS.gap50++; }
     NS.lastFr = d0;
   })();
